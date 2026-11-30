@@ -28,13 +28,14 @@ anything else.
 | Linux | x64 | AppImage, DEB |
 
 Builds must run on the target operating system. `ffmpeg-static` and
-`@ffprobe-installer/ffprobe` install the binary for the build host, so a
-Windows machine cannot produce a valid macOS or Linux package. The included
-GitHub Actions workflow builds every platform on a native runner.
+`@ffprobe-installer/ffprobe` install the binary for the build host, and macOS
+DMG creation requires macOS tools, so a Windows machine cannot produce a valid
+macOS or Linux package. The included GitHub Actions workflow builds every
+platform on a native runner and is the source of truth for release artifacts.
 
 ## Development requirements
 
-- Node.js 22.12 or newer
+- Node.js 22.12 or newer (`.nvmrc` pins 22.12.0)
 - npm 10 or newer
 - Platform build tools:
   - Windows: no extra tools for NSIS
@@ -55,7 +56,7 @@ Useful commands:
 
 ```bash
 npm run verify   # syntax-check every JavaScript entry point
-npm test         # unit tests for bitrate and formatting logic
+npm test         # unit tests for bitrate, progress and encoder logic
 npm run pack     # unpacked app in dist/
 npm run dist     # installer for the current platform and architecture
 ```
@@ -80,8 +81,8 @@ Artifacts are written to `dist/`:
 - `CompressSir-Setup-<version>-x64.exe`
 - `CompressSir-Portable-<version>-x64.exe`
 - `CompressSir-<version>-x64.dmg` / `CompressSir-<version>-arm64.dmg`
-- `CompressSir-<version>-x64.AppImage`
-- `compresssir_<version>_amd64.deb`
+- `CompressSir-<version>-x86_64.AppImage`
+- `CompressSir-<version>-amd64.deb`
 
 To build macOS for both architectures, run the macOS job on an Intel runner and
 an Apple-silicon runner, or use the CI matrix. Do not use a universal build:
@@ -92,8 +93,8 @@ the bundled FFmpeg and FFprobe binaries are architecture-specific.
 CompressSir looks for the media tools in this order:
 
 1. `FFMPEG_PATH` and `FFPROBE_PATH` environment variables
-2. Packaged `ffmpeg-static` and `@ffprobe-installer/ffprobe` binaries
-3. `bin/` or `ffmpeg/` directories next to the app resources
+2. `bin/` or `ffmpeg/` directories next to the app resources (a manual override)
+3. Packaged `ffmpeg-static` and `@ffprobe-installer/ffprobe` binaries
 4. The system `PATH`
 
 If the bundled tools are missing, the app shows install guidance for the host
@@ -155,9 +156,10 @@ build you trust).
 - `macos-15` (arm64)
 - `ubuntu-22.04` (x64)
 
-Every push and pull request runs syntax checks, tests, and the platform builds,
-then uploads the installers as workflow artifacts. Push a version tag to
-publish a GitHub release:
+Every push and pull request runs syntax checks, tests, and unsigned platform
+builds, then uploads the installers as workflow artifacts. Only tagged releases
+use the signing/notarization secrets. Push a version tag to publish a GitHub
+release:
 
 ```bash
 git tag v1.0.0
@@ -165,9 +167,10 @@ git push origin v1.0.0
 ```
 
 The release job downloads all platform artifacts and attaches them to the
-GitHub release. Add `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`,
-`APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID` as repository secrets to
-produce signed and notarized release builds.
+GitHub release. Add `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`, `MAC_CSC_LINK`,
+`MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and
+`APPLE_TEAM_ID` as repository secrets to produce signed and notarized release
+builds.
 
 ## How compression works
 
@@ -219,8 +222,8 @@ xattr -dr com.apple.quarantine /Applications/CompressSir.app
 Make it executable:
 
 ```bash
-chmod +x CompressSir-1.0.0-x64.AppImage
-./CompressSir-1.0.0-x64.AppImage
+chmod +x CompressSir-1.0.0-x86_64.AppImage
+./CompressSir-1.0.0-x86_64.AppImage
 ```
 
 Ubuntu 24.04 and newer may restrict unprivileged user namespaces for AppImages.
@@ -233,6 +236,20 @@ Set `HTTPS_PROXY` if you are behind a proxy, then rerun:
 ```bash
 npm rebuild ffmpeg-static
 ```
+
+## Project layout
+
+| Path | Purpose |
+| --- | --- |
+| `main.js` | Electron main process, window lifecycle, IPC handlers |
+| `preload.js` | Minimal, sandboxed renderer bridge |
+| `src/compress.js` | FFmpeg/FFprobe discovery and compression pipeline |
+| `renderer/` | HTML, CSS, JavaScript, and logo assets for the UI |
+| `build/` | Icons, macOS entitlements, and install-resource files |
+| `scripts/notarize.js` | Optional macOS notarization hook |
+| `test/` | Node unit tests for pure compression logic |
+| `.github/workflows/build.yml` | Native multi-platform builds and releases |
+| `.nvmrc`, `.env.example` | Toolchain version and documented local overrides |
 
 ## License
 

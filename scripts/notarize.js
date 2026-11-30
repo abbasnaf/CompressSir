@@ -1,5 +1,6 @@
 "use strict";
 
+const fs = require("fs");
 const path = require("path");
 const { notarize } = require("@electron/notarize");
 
@@ -25,6 +26,11 @@ exports.default = async function notarizeApp(context) {
   }
 
   const appPath = path.join(appOutDir, `${packager.appInfo.productFilename}.app`);
+  if (!fs.existsSync(appPath)) {
+    console.log(`Skipping notarization: ${appPath} does not exist.`);
+    return;
+  }
+
   console.log(`Notarizing ${appPath} with Apple notary service...`);
 
   await notarize({

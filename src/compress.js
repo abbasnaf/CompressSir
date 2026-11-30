@@ -529,8 +529,9 @@ function getEncoderArgs(encoderId, videoBps) {
     case "h264_videotoolbox":
       return ["-c:v", "h264_videotoolbox", "-allow_sw", "1", ...common, ...pixelFormat];
     case "libx264":
-    default:
       return ["-c:v", "libx264", "-preset", "medium", ...common, ...pixelFormat];
+    default:
+      throw new CompressionError("That encoding option is not supported.");
   }
 }
 
@@ -693,6 +694,8 @@ module.exports = {
   probeVideo,
   formatBytes,
   computeBitrates,
+  parseOutTimeSeconds,
+  getEncoderArgs,
   detectEncoders,
   compressVideo,
 };

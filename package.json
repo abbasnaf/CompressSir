@@ -16,12 +16,13 @@
   },
   "license": "MIT",
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.12.0",
+    "npm": ">=10"
   },
   "scripts": {
     "start": "electron .",
     "dev": "electron .",
-    "verify": "node --check main.js && node --check preload.js && node --check src/compress.js && node --check renderer/renderer.js && node --check scripts/notarize.js",
+    "verify": "node --check main.js && node --check preload.js && node --check src/compress.js && node --check renderer/renderer.js && node --check scripts/notarize.js && node --check test/compress.test.js",
     "test": "node --test",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",

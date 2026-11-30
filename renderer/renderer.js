@@ -74,10 +74,10 @@
   function defaultOutputPath(inputPath) {
     const dot = inputPath.lastIndexOf(".");
     const sep = Math.max(inputPath.lastIndexOf("/"), inputPath.lastIndexOf("\\"));
-    if (dot > sep) {
-      return inputPath.slice(0, dot) + "_compressed" + inputPath.slice(dot);
-    }
-    return inputPath + "_compressed.mp4";
+    const base = dot > sep ? inputPath.slice(0, dot) : inputPath;
+    const sourceExt = dot > sep ? inputPath.slice(dot).toLowerCase() : "";
+    const outputExt = sourceExt === ".mkv" ? ".mkv" : ".mp4";
+    return base + "_compressed" + outputExt;
   }
 
   function setProbeError(msg) {

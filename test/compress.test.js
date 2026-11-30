@@ -3,7 +3,13 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { CompressionError, computeBitrates, formatBytes } = require("../src/compress");
+const {
+  CompressionError,
+  computeBitrates,
+  formatBytes,
+  getEncoderArgs,
+  parseOutTimeSeconds,
+} = require("../src/compress");
 
 test("formatBytes formats megabytes and gigabytes", () => {
   assert.equal(formatBytes(0), "0.0 MB");
@@ -56,4 +62,26 @@ test("computeBitrates rejects impossible target sizes", () => {
 test("computeBitrates rejects invalid input", () => {
   assert.throws(() => computeBitrates(0, { durationSeconds: 60 }), CompressionError);
   assert.throws(() => computeBitrates(1024, { durationSeconds: 0 }), CompressionError);
+});
+
+test("parseOutTimeSeconds understands all ffmpeg progress formats", () => {
+  assert.equal(parseOutTimeSeconds("out_time=00:01:30.50"), 90.5);
+  assert.equal(parseOutTimeSeconds("out_time_us=90500000"), 90.5);
+  assert.equal(parseOutTimeSeconds("out_time_ms=90500000"), 90.5);
+  assert.equal(parseOutTimeSeconds("progress=continue"), null);
+});
+
+test("getEncoderArgs applies bitrate caps and pixel format for every encoder", () => {
+  const encoders = ["libx264", "h264_nvenc", "h264_qsv", "h264_amf", "h264_videotoolbox"];
+  for (const encoder of encoders) {
+    const args = getEncoderArgs(encoder, 1000000);
+    assert.ok(args.includes("-c:v"));
+    assert.ok(args.includes(encoder));
+    assert.ok(args.includes("yuv420p"));
+    assert.ok(args.includes("1000000"));
+    assert.ok(args.includes("1500000"));
+    assert.ok(args.includes("2000000"));
+  }
+
+  assert.throws(() => getEncoderArgs("not-an-encoder", 1000000), CompressionError);
 });
