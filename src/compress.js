@@ -541,6 +541,95 @@ function samePath(a, b) {
   return IS_WINDOWS ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
 
+const IMAGE_ENCODERS = new Set(["png", "jpeg", "webp", "avif", "gif"]);
+const IMAGE_INPUT_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "avif", "gif", "bmp"]);
+const IMAGE_OUTPUT_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "avif", "gif"]);
+
+function isImageFile(filePath) {
+  if (typeof filePath !== "string") return false;
+  const ext = path.extname(filePath).replace(".", "").toLowerCase();
+  return IMAGE_INPUT_EXTENSIONS.has(ext);
+}
+
+function imageEncoders() {
+  return [
+    { id: "png", label: "PNG (lossless)", type: "lossless", description: "Lossless recompression for graphics and screenshots", encoder: "png", ext: "png" },
+    { id: "jpeg", label: "JPEG (high quality)", type: "lossy", description: "Small photo export with high quality", encoder: "mjpeg", ext: "jpg" },
+    { id: "webp", label: "WebP (lossy)", type: "lossy", description: "WebP with modern compression", encoder: "libwebp", ext: "webp" },
+    { id: "avif", label: "AVIF (AV1)", type: "lossy", description: "AVIF encoded with the AV1 codec", encoder: "libaomav1", ext: "avif" },
+    { id: "gif", label: "GIF (palette)", type: "lossy", description: "GIF with a reduced palette", encoder: "gif", ext: "gif" },
+  ];
+}
+
+function getImageEncoderArgs(encoderId, quality, info) {
+  if (encoderId === "png") return ["-c:v", "png"];
+  const q = Number.isFinite(quality) && quality > 0 ? quality : 5;
+  const codec = encoderId === "jpeg" ? "mjpeg" : encoderId;
+  if (encoderId === "gif") return ["-c:v", "gif", "-qscale:v", String(q)];
+  return ["-c:v", codec, "-qscale:v", String(q)];
+}
+
+async function probeImage(filePath) {
+  if (typeof filePath !== "string" || !filePath.trim()) {
+    throw new CompressionError("No image file was selected.");
+  }
+  if (!isImageFile(filePath)) {
+    throw new CompressionError(`Unsupported image format: ${path.extname(filePath) || filePath}`);
+  }
+  if (!isFile(filePath)) {
+    throw new CompressionError(`File not found: ${filePath}`);
+  }
+
+  const ffprobe = findTool("ffprobe");
+  if (!ffprobe) throw new CompressionError(ffmpegMissingMessage());
+
+  const result = await runCapture(
+    ffprobe,
+    [
+      "-v", "error",
+      "-show_entries", "stream=codec_type,width,height",
+      "-show_entries", "format=format_name,duration",
+      "-of", "json",
+      filePath,
+    ],
+    { timeoutMs: 30000 }
+  );
+
+  if (result.code !== 0) {
+    const detail = (result.stderr || result.stdout || "").trim();
+    throw new CompressionError(`Could not read image info.\n\n${detail || "ffprobe failed."}`);
+  }
+
+  let data;
+  try {
+    data = JSON.parse(result.stdout || "{}");
+  } catch {
+    throw new CompressionError("ffprobe returned invalid data.");
+  }
+
+  const streams = Array.isArray(data.streams) ? data.streams : [];
+  const video = streams.find((stream) => stream.codec_type === "video") || streams[0];
+  const fmt = data.format || {};
+
+  let duration = parseFloat(fmt.duration);
+  if (!Number.isFinite(duration) || duration <= 0) duration = 1;
+
+  let sizeBytes = parseInt(fmt.size, 10);
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+    try { sizeBytes = fs.statSync(filePath).size; } catch { sizeBytes = 0; }
+  }
+
+  return {
+    path: filePath,
+    sizeBytes,
+    durationSeconds: duration,
+    width: parseInt(video?.width, 10) || 0,
+    height: parseInt(video?.height, 10) || 0,
+    format: fmt.format_name || "unknown",
+    hasAudio: false,
+  };
+}
+
 async function compressVideo({ inputPath, outputPath, targetSizeBytes, encoder, onProgress, shouldCancel }) {
   if (typeof inputPath !== "string" || typeof outputPath !== "string" || !inputPath || !outputPath) {
     throw new CompressionError("Input and output paths are required.");
@@ -686,6 +775,82 @@ async function compressVideo({ inputPath, outputPath, targetSizeBytes, encoder, 
   }
 }
 
+async function compressImage({ inputPath, outputPath, targetSizeBytes, encoder, onProgress, shouldCancel }) {
+  if (typeof inputPath !== "string" || typeof outputPath !== "string" || !inputPath || !outputPath) {
+    throw new CompressionError("Input and output paths are required.");
+  }
+  if (!isImageFile(inputPath)) throw new CompressionError("The source file is not an image.");
+  if (!isFile(inputPath)) throw new CompressionError(`File not found: ${inputPath}`);
+
+  const absIn = path.resolve(inputPath);
+  const absOut = path.resolve(outputPath);
+  if (samePath(absIn, absOut)) throw new CompressionError("Output path must be different from input path.");
+  const outExt = path.extname(absOut).replace(".", "").toLowerCase();
+  if (!IMAGE_OUTPUT_EXTENSIONS.has(outExt)) throw new CompressionError("Output file must use a supported image extension.");
+
+  const info = await probeImage(absIn);
+  if (!Number.isFinite(targetSizeBytes) || targetSizeBytes <= 0) {
+    throw new CompressionError("Target size must be greater than 0.");
+  }
+  if (targetSizeBytes >= info.sizeBytes) {
+    throw new CompressionError("Target size must be smaller than the source file.");
+  }
+
+  const encoderId = typeof encoder === "string" && IMAGE_ENCODERS.has(encoder) ? encoder : "jpeg";
+  const duration = info && Number.isFinite(info.durationSeconds) && info.durationSeconds > 0 ? info.durationSeconds : 1;
+  const ffmpeg = findTool("ffmpeg");
+  if (!ffmpeg) throw new CompressionError(ffmpegMissingMessage());
+  const outputBase = path.basename(absOut, path.extname(absOut));
+  const tempOut = path.join(
+    path.dirname(absOut),
+    "." + outputBase + ".compresssir-" + process.pid + "-" + Date.now() + path.extname(absOut)
+  );
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "compresssir-"));
+
+  const baseArgs = (quality) => {
+    const args = ["-y", "-hide_banner", "-loglevel", "error"];
+    args.push("-i", absIn);
+    args.push("-map", "0:v:0");
+    if (encoderId !== "png" && encoderId !== "gif") args.push("-an");
+    args.push(...getImageEncoderArgs(encoderId, quality, info));
+    args.push("-f", "image2", "-update", "1");
+    return args;
+  };
+
+  const maxAttempts = encoderId === "png" ? 1 : 6;
+  let finalSizeBytes = 0;
+  let quality = 5;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    if (shouldCancel && shouldCancel()) throw new CompressionError("Compression cancelled.");
+    const args = [...baseArgs(quality), "-progress", "pipe:1", "-nostats", tempOut];
+    await runFfmpegWithProgress(ffmpeg, args, {
+      phase: "Compressing image",
+      offset: 0,
+      scale: 1,
+      durationSeconds: duration,
+      onProgress,
+      shouldCancel,
+    });
+    if (shouldCancel && shouldCancel()) throw new CompressionError("Compression cancelled.");
+    const tempSize = fs.statSync(tempOut).size;
+    if (tempSize <= targetSizeBytes) {
+      finalSizeBytes = tempSize;
+      break;
+    }
+    if (attempt < maxAttempts) {
+      quality = Math.min(50, quality * 2);
+      continue;
+    }
+    throw new CompressionError("Could not fit the image into the target size with the " + encoderId + " encoder.");
+  }
+
+  fs.rmSync(absOut, { force: true });
+  fs.renameSync(tempOut, absOut);
+
+  const finalSize = fs.statSync(absOut).size;
+  return { outputPath: absOut, finalSizeBytes: finalSize };
+}
+
 module.exports = {
   CompressionError,
   ffmpegAvailable,
@@ -698,4 +863,9 @@ module.exports = {
   getEncoderArgs,
   detectEncoders,
   compressVideo,
+  imageEncoders,
+  isImageFile,
+  probeImage,
+  getImageEncoderArgs,
+  compressImage,
 };

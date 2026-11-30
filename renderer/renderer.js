@@ -38,7 +38,26 @@
   const showFolderBtn = $("show-folder-btn");
   const ffmpegBadge = $("ffmpeg-badge");
 
+  const modeVideoBtn = $("mode-video-btn");
+  const modeImageBtn = $("mode-image-btn");
+  const imagePickBtn = $("image-pick-btn");
+  const imageDropZone = $("image-drop-zone");
+  const imageDropEmpty = $("image-drop-empty");
+  const imageFileInfo = $("image-file-info");
+  const imageFileName = $("image-file-name");
+  const imageFilePathEl = $("image-file-path");
+  const imageOriginalSizeEl = $("image-original-size");
+  const imageDimensionsEl = $("image-dimensions");
+  const imageFormatEl = $("image-format");
+  const imageProbeError = $("image-probe-error");
+  const imageFormatSelect = $("image-format-select");
+  const imageFormatHelp = $("image-format-help");
+  const encoderBlock = $("encoder-block");
+  const imageFormatBlock = $("image-format-block");
+
   let currentFile = null; // { path, sizeBytes, durationSeconds, hasAudio }
+  let imageFile = null; // { path, sizeBytes, width, height, format, durationSeconds, encoder }
+  let mode = "video";
   let lastOutputPath = null;
   let compressing = false;
   let compressStartMs = 0;
@@ -121,10 +140,11 @@
   }
 
   function updateTargetUI() {
-    if (!currentFile) return;
+    const source = mode === "image" ? imageFile : currentFile;
+    if (!source) return;
     const targetBytes = getTargetBytes();
     if (!targetBytes) return;
-    const original = currentFile.sizeBytes;
+    const original = source.sizeBytes;
     const pct = Math.max(0, Math.min(100, (targetBytes / original) * 100));
     const saved = original - targetBytes;
     targetSizeLabel.textContent = formatBytes(targetBytes);
@@ -143,7 +163,8 @@
   function validateReady() {
     const targetBytes = getTargetBytes();
     const hasOutput = !!outputPathInput.value.trim();
-    const ok = !!currentFile && targetBytes > 0 && targetBytes < currentFile.sizeBytes && hasOutput && !compressing;
+    const sourceSize = mode === "image" ? imageFile?.sizeBytes : currentFile?.sizeBytes;
+    const ok = !!sourceSize && !!targetBytes && targetBytes > 0 && targetBytes < sourceSize && hasOutput && !compressing;
     compressBtn.disabled = !ok;
   }
 
@@ -165,7 +186,8 @@
     slider.disabled = on || !currentFile;
     targetMbInput.disabled = on || !currentFile;
     outputBtn.disabled = on || !currentFile;
-    encoderSelect.disabled = on || !currentFile;
+    encoderSelect.disabled = mode === "image" || on || !currentFile;
+    imageFormatSelect.disabled = mode === "image" ? on || !imageFile : true;
     cancelBtn.disabled = false;
     cancelBtn.classList.toggle("hidden", !on);
     compressBtn.classList.toggle("hidden", on);
@@ -277,12 +299,175 @@
 
   async function openFilePicker() {
     if (compressing) return;
+    if (mode === "image") {
+      try {
+        const filePath = await window.api.selectImage();
+        if (filePath) await loadImage(filePath);
+      } catch (error) {
+        if (!imageFile) imagePickBtn.disabled = false;
+        setImageProbeError(errorMessage(error, "Could not open the image picker."));
+      }
+      return;
+    }
     try {
       const filePath = await window.api.selectVideo();
       if (filePath) await loadVideo(filePath);
     } catch (error) {
       if (!currentFile) pickBtn.disabled = false;
       setProbeError(errorMessage(error, "Could not open the file picker."));
+    }
+  }
+
+  function setImageProbeError(msg) {
+    if (msg) {
+      imageProbeError.textContent = msg;
+      imageProbeError.classList.remove("hidden");
+    } else {
+      imageProbeError.textContent = "";
+      imageProbeError.classList.add("hidden");
+    }
+  }
+
+  function defaultImageOutputPath(inputPath, ext) {
+    const dot = inputPath.lastIndexOf(".");
+    const sep = Math.max(inputPath.lastIndexOf("/"), inputPath.lastIndexOf("\\"));
+    const base = dot > sep ? inputPath.slice(0, dot) : inputPath;
+    const safeExt = ext && /^[\w.]+$/.test(ext) ? "." + ext.replace(/^\./, "") : ".png";
+    return base + "_compressed" + safeExt;
+  }
+
+  async function loadImage(filePath) {
+    if (typeof filePath !== "string" || !filePath.trim()) return;
+    const token = ++loadToken;
+
+    setImageProbeError(null);
+    clearResult();
+    currentFile = null;
+    imageFile = null;
+    lastOutputPath = null;
+    setCompressingState(false);
+
+    imageFileInfo.classList.add("hidden");
+    imageDropEmpty.classList.remove("hidden");
+    imageDropZone.classList.remove("has-file");
+    targetSizeLabel.textContent = "Reading image...";
+    targetSizeSub.textContent = "Getting file details.";
+    targetPill.textContent = "—";
+    slider.disabled = true;
+    targetMbInput.disabled = true;
+    outputBtn.disabled = true;
+    imageFormatSelect.disabled = true;
+    compressBtn.disabled = true;
+    pickBtn.disabled = true;
+    imagePickBtn.disabled = true;
+
+    let res;
+    try {
+      res = await window.api.probeImage(filePath);
+    } catch (error) {
+      res = { ok: false, error: errorMessage(error, "Failed to read image.") };
+    }
+
+    if (token !== loadToken) return;
+    imagePickBtn.disabled = false;
+
+    if (!res || !res.ok || !res.info) {
+      const message = (res && res.error) || "Failed to read image.";
+      setImageProbeError(message);
+      targetSizeLabel.textContent = "Select an image";
+      targetSizeSub.textContent = "The slider will set your desired output size.";
+      if (res && res.code === "FFMPEG_MISSING") {
+        ffmpegBadge.textContent = "FFmpeg missing";
+        ffmpegBadge.className = "badge err";
+      }
+      return;
+    }
+
+    ffmpegBadge.textContent = "FFmpeg ready";
+    ffmpegBadge.className = "badge ok";
+
+    const info = res.info;
+    imageFile = {
+      path: info.path,
+      sizeBytes: info.sizeBytes,
+      sizeFormatted: info.sizeFormatted,
+      width: info.width,
+      height: info.height,
+      format: info.format,
+      durationSeconds: info.durationSeconds,
+      encoder: "jpeg",
+    };
+
+    imageFileName.textContent = basename(info.path);
+    imageFileName.title = basename(info.path);
+    imageFilePathEl.textContent = info.path;
+    imageFilePathEl.title = info.path;
+    imageOriginalSizeEl.textContent = info.sizeFormatted || formatBytes(info.sizeBytes);
+    imageDimensionsEl.textContent = info.width && info.height ? info.width + " × " + info.height : "—";
+    imageFormatEl.textContent = (info.format || "unknown").toUpperCase();
+
+    imageDropEmpty.classList.add("hidden");
+    imageFileInfo.classList.remove("hidden");
+    imageDropZone.classList.add("has-file");
+
+    const originalMB = imageFile.sizeBytes / (1024 * 1024);
+    const maxMB = Math.max(1, Math.floor(originalMB));
+    const minMB = 1;
+    let defaultMB = Math.round(originalMB * 0.7);
+    defaultMB = Math.min(defaultMB, Math.max(1, maxMB - 1));
+    defaultMB = Math.max(defaultMB, minMB);
+    if (maxMB <= 1) defaultMB = 1;
+
+    slider.min = String(minMB);
+    slider.max = String(maxMB);
+    slider.value = String(defaultMB);
+    slider.disabled = false;
+
+    targetMbInput.min = String(minMB);
+    targetMbInput.max = String(maxMB);
+    targetMbInput.value = String(defaultMB);
+    targetMbInput.disabled = false;
+
+    outputPathInput.value = defaultImageOutputPath(info.path, imageFile.encoder);
+    outputBtn.disabled = false;
+    imageFormatSelect.value = imageFile.encoder;
+    updateImageFormatHelp();
+
+    updateTargetUI();
+  }
+
+  async function openImagePicker() {
+    if (compressing) return;
+    try {
+      const filePath = await window.api.selectImage();
+      if (filePath) await loadImage(filePath);
+    } catch (error) {
+      if (!imageFile) imagePickBtn.disabled = false;
+      setImageProbeError(errorMessage(error, "Could not open the image picker."));
+    }
+  }
+
+  async function loadImageEncoders() {
+    try {
+      const res = await window.api.getImageEncoders();
+      const encoders = (res && res.encoders) ? res.encoders : [];
+      imageFormatSelect.innerHTML = "";
+      for (const enc of encoders) {
+        const opt = document.createElement("option");
+        opt.value = enc.id;
+        opt.textContent = enc.label;
+        if (enc.description) opt.title = enc.description;
+        imageFormatSelect.appendChild(opt);
+      }
+      if (imageFile && !encoders.some((enc) => enc.id === imageFile.encoder)) {
+        imageFormatSelect.value = encoders.length ? encoders[0].value : "jpeg";
+      }
+      imageFormatSelect.disabled = !imageFile;
+      updateImageFormatHelp();
+    } catch (_) {
+      imageFormatSelect.innerHTML = '<option value="jpeg">JPEG (high quality)</option>';
+      imageFormatSelect.disabled = !imageFile;
+      updateImageFormatHelp();
     }
   }
 
@@ -297,6 +482,21 @@
       openFilePicker();
     }
   });
+
+  imagePickBtn.addEventListener("click", openImagePicker);
+  imageDropZone.addEventListener("click", (e) => {
+    if (e.target.closest("#image-pick-btn")) return;
+    openImagePicker();
+  });
+  imageDropZone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openImagePicker();
+    }
+  });
+
+  modeVideoBtn.addEventListener("click", () => setMode("video"));
+  modeImageBtn.addEventListener("click", () => setMode("image"));
 
   slider.addEventListener("input", () => {
     targetMbInput.value = slider.value;
@@ -342,9 +542,11 @@
   });
 
   compressBtn.addEventListener("click", async () => {
-    if (!currentFile || compressing) return;
+    const source = mode === "image" ? imageFile : currentFile;
+    if (!source || compressing) return;
     const targetBytes = getTargetBytes();
     const outputPath = outputPathInput.value.trim();
+    const encoderId = mode === "image" ? (imageFormatSelect.value || "jpeg") : (encoderSelect.value || "libx264");
     if (!targetBytes || !outputPath) return;
 
     clearResult();
@@ -382,12 +584,19 @@
 
     let res;
     try {
-      res = await window.api.compressVideo({
-        inputPath: currentFile.path,
-        outputPath,
-        targetSizeBytes: targetBytes,
-        encoder: encoderSelect.value || "libx264",
-      });
+      res = mode === "image"
+        ? await window.api.compressImage({
+            inputPath: source.path,
+            outputPath,
+            targetSizeBytes: targetBytes,
+            encoder: encoderId,
+          })
+        : await window.api.compressVideo({
+            inputPath: source.path,
+            outputPath,
+            targetSizeBytes: targetBytes,
+            encoder: encoderId,
+          });
     } catch (error) {
       res = { ok: false, error: errorMessage(error, "Compression failed.") };
     }
@@ -399,7 +608,7 @@
     if (!res) res = { ok: false, error: "The compression process returned no result." };
 
     if (res.ok) {
-      const saved = currentFile.sizeBytes - res.finalSizeBytes;
+      const saved = source.sizeBytes - res.finalSizeBytes;
       const summary = [`Final size ${res.finalSizeFormatted || formatBytes(res.finalSizeBytes)}`];
       if (saved > 0) summary.push(`saved ${formatBytes(saved)}`);
       else summary.push("output is larger than expected");
@@ -444,7 +653,44 @@
       ? "CPU gives the best size accuracy. GPU is faster."
       : "Hardware encoding is faster, but the final size may vary.";
   }
+
+  function updateImageFormatHelp() {
+    if (!imageFormatHelp) return;
+    const encoderId = imageFormatSelect.value || "jpeg";
+    imageFormatHelp.textContent = encoderId === "png"
+      ? "Lossless PNG recompression keeps every pixel."
+      : "Smaller files with less quality. Lossless PNG keeps every pixel.";
+  }
+
+  function setMode(next) {
+    mode = next === "image" ? "image" : "video";
+    const isImage = mode === "image";
+
+    pickBtn.classList.toggle("hidden", isImage);
+    imagePickBtn.classList.toggle("hidden", !isImage);
+    dropZone.classList.toggle("hidden", isImage);
+    imageDropZone.classList.toggle("hidden", !isImage);
+    imageDropEmpty.classList.toggle("hidden", isImage);
+    fileInfo.classList.toggle("hidden", isImage);
+    imageFileInfo.classList.toggle("hidden", !isImage);
+    probeError.classList.toggle("hidden", isImage);
+    imageProbeError.classList.toggle("hidden", !isImage);
+    encoderBlock.classList.toggle("hidden", isImage);
+    imageFormatBlock.classList.toggle("hidden", !isImage);
+
+    if (isImage) {
+      encoderSelect.disabled = true;
+      imageFormatSelect.disabled = !imageFile;
+      if (imageFile) imageFormatSelect.value = imageFile.encoder || "jpeg";
+      updateImageFormatHelp();
+    } else {
+      imageFormatSelect.disabled = true;
+      encoderSelect.disabled = !currentFile;
+      updateEncoderHelp();
+    }
+  }
   encoderSelect.addEventListener("change", updateEncoderHelp);
+  imageFormatSelect.addEventListener("change", updateImageFormatHelp);
 
   async function loadEncoders() {
     try {
@@ -478,7 +724,10 @@
     if (!res || !res.available) {
       ffmpegBadge.textContent = "FFmpeg missing";
       ffmpegBadge.className = "badge err";
-      if (res && res.message) setProbeError(res.message);
+      if (res && res.message) {
+        if (mode === "image") setImageProbeError(res.message);
+        else setProbeError(res.message);
+      }
     } else {
       ffmpegBadge.textContent = "FFmpeg ready";
       ffmpegBadge.className = "badge ok";
@@ -498,5 +747,7 @@
     }
   });
 
+  setMode("video");
   loadEncoders();
+  loadImageEncoders();
 })();

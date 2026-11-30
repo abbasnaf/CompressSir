@@ -16,6 +16,10 @@ contextBridge.exposeInMainWorld("api", {
   showInFolder: (filePath) => ipcRenderer.invoke("show-in-folder", filePath),
   ffmpegStatus: () => ipcRenderer.invoke("ffmpeg-status"),
   getEncoders: () => ipcRenderer.invoke("get-encoders"),
+  selectImage: () => ipcRenderer.invoke("select-image"),
+  probeImage: (filePath) => ipcRenderer.invoke("probe-image", filePath),
+  getImageEncoders: () => ipcRenderer.invoke("get-image-encoders"),
+  compressImage: (payload) => ipcRenderer.invoke("compress-image", payload),
   onCompressionProgress: (callback) => subscribe("compression-progress", callback),
   onOpenVideo: (callback) => subscribe("menu-open-video", callback),
 });

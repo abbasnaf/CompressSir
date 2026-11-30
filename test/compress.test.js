@@ -8,6 +8,8 @@ const {
   computeBitrates,
   formatBytes,
   getEncoderArgs,
+  getImageEncoderArgs,
+  isImageFile,
   parseOutTimeSeconds,
 } = require("../src/compress");
 
@@ -84,4 +86,27 @@ test("getEncoderArgs applies bitrate caps and pixel format for every encoder", (
   }
 
   assert.throws(() => getEncoderArgs("not-an-encoder", 1000000), CompressionError);
+});
+
+test("getImageEncoderArgs builds lossless and lossy encoder arguments", () => {
+  const lossy = getImageEncoderArgs("jpeg", 10, { durationSeconds: 2 });
+  assert.ok(lossy.includes("-c:v"));
+  assert.ok(lossy.includes("mjpeg"));
+  assert.ok(lossy.includes("-qscale:v"));
+  assert.ok(lossy.includes("10"));
+
+  const lossless = getImageEncoderArgs("png", 5, {});
+  assert.ok(lossless.includes("-c:v"));
+  assert.ok(lossless.includes("png"));
+  assert.ok(!lossless.includes("qscale:v"));
+});
+
+test("isImageFile accepts image files and rejects media files", () => {
+  assert.equal(isImageFile("/tmp/photo.jpg"), true);
+  assert.equal(isImageFile("/tmp/photo.png"), true);
+  assert.equal(isImageFile("/tmp/photo.webp"), true);
+  assert.equal(isImageFile("/tmp/photo.gif"), true);
+  assert.equal(isImageFile("/tmp/photo.avif"), true);
+  assert.equal(isImageFile("/tmp/video.mp4"), false);
+  assert.equal(isImageFile("/tmp/video.mkv"), false);
 });

@@ -4,11 +4,13 @@ const fs = require("fs");
 const {
   probeVideo,
   compressVideo,
+  compressImage,
   ffmpegAvailable,
   ffmpegMissingMessage,
   formatBytes,
   detectEncoders,
   getToolPaths,
+  imageEncoders,
 } = require("./src/compress");
 
 const APP_NAME = "CompressSir";
@@ -73,9 +75,11 @@ function safeStat(filePath) {
   }
 }
 
+const IMAGE_OUTPUT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif"]);
+
 function isMediaOutput(filePath) {
   const ext = path.extname(filePath).toLowerCase();
-  return ext === ".mp4" || ext === ".mkv";
+  return ext === ".mp4" || ext === ".mkv" || IMAGE_OUTPUT_EXTENSIONS.has(ext);
 }
 
 function logError(error) {
@@ -338,6 +342,13 @@ function videoFilters() {
   ];
 }
 
+function imageFilters() {
+  return [
+    { name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "avif", "gif"] },
+    { name: "All Files", extensions: ["*"] },
+  ];
+}
+
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 
 if (!gotSingleInstanceLock) {
@@ -540,6 +551,156 @@ ipcMain.handle("compress-video", async (event, payload) => {
       outputPath: finalOutput,
       targetSizeBytes,
       encoder: typeof encoder === "string" ? encoder : "libx264",
+      shouldCancel: () => cancelled,
+      onProgress: (percent, message) => {
+        if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+        try {
+          mainWindow.webContents.send("compression-progress", { percent, message });
+        } catch {
+          // The window can be destroyed between the checks above and the send.
+        }
+      },
+    });
+    return {
+      ok: true,
+      outputPath: result.outputPath,
+      finalSizeBytes: result.finalSizeBytes,
+      finalSizeFormatted: formatBytes(result.finalSizeBytes),
+    };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err), cancelled };
+  } finally {
+    if (activeCompression === job) activeCompression = null;
+  }
+});
+
+ipcMain.handle("select-image", async (event) => {
+  if (!isTrustedSender(event)) return null;
+  const dialogOptions = {
+    title: "Select an image",
+    properties: ["openFile"],
+    filters: imageFilters(),
+  };
+  try {
+    dialogOptions.defaultPath = app.getPath("pictures");
+  } catch {
+    // Some Linux desktops do not define a Pictures directory.
+  }
+  try {
+    const res = await showOpenDialog(dialogOptions);
+    if (res.canceled || !res.filePaths[0]) return null;
+    return res.filePaths[0];
+  } catch (error) {
+    logError(error);
+    return null;
+  }
+});
+
+ipcMain.handle("probe-image", async (event, filePath) => {
+  if (!isTrustedSender(event)) return { ok: false, error: "Unauthorized request." };
+  try {
+    if (!isNonEmptyString(filePath) || !path.isAbsolute(filePath)) {
+      return { ok: false, error: "Invalid file path." };
+    }
+    if (!ffmpegAvailable()) {
+      return { ok: false, error: ffmpegMissingMessage(), code: "FFMPEG_MISSING" };
+    }
+    const info = await probeImage(filePath);
+    return {
+      ok: true,
+      info: {
+        path: info.path,
+        sizeBytes: info.sizeBytes,
+        sizeFormatted: formatBytes(info.sizeBytes),
+        width: info.width,
+        height: info.height,
+        format: info.format,
+        durationSeconds: info.durationSeconds,
+        hasAudio: info.hasAudio,
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
+});
+
+ipcMain.handle("get-image-encoders", async (event) => {
+  if (!isTrustedSender(event)) return { ok: false, error: "Unauthorized request.", encoders: [] };
+  try {
+    const encoders = imageEncoders();
+    return { ok: true, encoders };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err), encoders: [{ id: "jpeg", label: "JPEG (high quality)", type: "lossy", description: "Small file size, slight quality loss", encoder: "mjpeg", ext: "jpg" }] };
+  }
+});
+
+ipcMain.handle("compress-image", async (event, payload) => {
+  if (!isTrustedSender(event)) return { ok: false, error: "Unauthorized request." };
+  if (activeCompression) {
+    return { ok: false, error: "A compression is already in progress." };
+  }
+
+  const { inputPath, outputPath, targetSizeBytes, encoder } = payload || {};
+  if (!isNonEmptyString(inputPath) || !isNonEmptyString(outputPath)) {
+    return { ok: false, error: "Invalid compression request." };
+  }
+  if (!path.isAbsolute(inputPath) || !path.isAbsolute(outputPath)) {
+    return { ok: false, error: "Invalid compression request." };
+  }
+  if (!Number.isFinite(targetSizeBytes) || targetSizeBytes <= 0 || targetSizeBytes > MAX_TARGET_BYTES) {
+    return { ok: false, error: "Target size must be greater than 0 and smaller than 1 TB." };
+  }
+  const inputStat = safeStat(inputPath);
+  if (!inputStat || !inputStat.isFile()) {
+    return { ok: false, error: "The source file no longer exists." };
+  }
+
+  let finalOutput = outputPath;
+  let extension = path.extname(finalOutput).toLowerCase();
+  if (!extension) {
+    finalOutput += ".png";
+    extension = ".png";
+  }
+  if (!IMAGE_OUTPUT_EXTENSIONS.has(extension)) {
+    return { ok: false, error: "Output file must use a supported image extension." };
+  }
+  if (samePath(inputPath, finalOutput)) {
+    return { ok: false, error: "Output path must be different from input path." };
+  }
+  const existingOutput = safeStat(finalOutput);
+  if (existingOutput && !existingOutput.isFile()) {
+    return { ok: false, error: "The output path is not a file." };
+  }
+  if (!ffmpegAvailable()) {
+    return { ok: false, error: ffmpegMissingMessage(), code: "FFMPEG_MISSING" };
+  }
+
+  let cancelled = false;
+  const job = { cancel: () => { cancelled = true; } };
+  activeCompression = job;
+
+  try {
+    if (existingOutput) {
+      const choice = await showMessageBox({
+        type: "warning",
+        title: "Replace existing file?",
+        message: "An output file already exists.",
+        detail: finalOutput,
+        buttons: ["Replace", "Cancel"],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (choice.response !== 0) {
+        return { ok: false, cancelled: true };
+      }
+    }
+
+    const result = await compressImage({
+      inputPath,
+      outputPath: finalOutput,
+      targetSizeBytes,
+      encoder: typeof encoder === "string" && encoder ? encoder : "jpeg",
       shouldCancel: () => cancelled,
       onProgress: (percent, message) => {
         if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;

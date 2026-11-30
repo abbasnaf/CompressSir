@@ -18,6 +18,8 @@ anything else.
 - Bundled FFmpeg/FFprobe with a system-PATH fallback
 - Responsive Redline interface with keyboard-accessible controls
 - Sandboxed renderer, context isolation, strict CSP, and validated IPC
+- Image compression for PNG, JPEG, WebP, AVIF, and GIF output in addition to
+  video, selectable from the Video/Image mode switch
 
 ## Platform support
 
@@ -185,6 +187,9 @@ builds.
 
 Very small targets for long videos are rejected rather than producing an
 unusable result.
+
+Images use a single-pass encoder with a retried quality setting until the output
+fits the requested target size. Lossless PNG output keeps every pixel unchanged.
 
 ## Security notes
 
