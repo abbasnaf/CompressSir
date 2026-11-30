@@ -1,0 +1,159 @@
+{
+  "name": "compresssir",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cross-platform desktop app that compresses videos to an exact target size.",
+  "main": "main.js",
+  "desktopName": "compresssir.desktop",
+  "homepage": "https://github.com/abbasnaf/compresssir",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abbasnaf/compresssir.git"
+  },
+  "author": {
+    "name": "abbasnaf",
+    "email": "abbasnaf@gmail.com"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "verify": "node --check main.js && node --check preload.js && node --check src/compress.js && node --check renderer/renderer.js && node --check scripts/notarize.js",
+    "test": "node --test",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win nsis portable --x64",
+    "dist:mac": "electron-builder --mac dmg zip",
+    "dist:linux": "electron-builder --linux AppImage deb --x64"
+  },
+  "dependencies": {
+    "@ffprobe-installer/ffprobe": "^2.1.2",
+    "ffmpeg-static": "^5.3.0"
+  },
+  "devDependencies": {
+    "@electron/notarize": "^3.1.2",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.compresssir.app",
+    "productName": "CompressSir",
+    "copyright": "Copyright © 2026 abbasnaf",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "package.json",
+      "!**/*.map",
+      "!**/.DS_Store",
+      "!**/Thumbs.db"
+    ],
+    "extraResources": [
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "THIRD_PARTY_NOTICES.md"
+      }
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**",
+      "node_modules/@ffprobe-installer/**"
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "afterSign": "scripts/notarize.js",
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CompressSir",
+      "uninstallDisplayName": "CompressSir ${version}",
+      "deleteAppDataOnUninstall": false,
+      "license": "LICENSE",
+      "artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "icon": "build/icon.icns",
+      "category": "public.app-category.video",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "darkModeSupport": true,
+      "extendInfo": {
+        "NSHumanReadableCopyright": "Copyright © 2026 abbasnaf"
+      },
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "dmg": {
+      "title": "${productName} ${version}",
+      "icon": "build/icon.icns",
+      "iconSize": 100,
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 130,
+          "y": 190
+        },
+        {
+          "x": 410,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
+    "linux": {
+      "icon": "build/icons",
+      "executableName": "compresssir",
+      "category": "AudioVideo",
+      "synopsis": "Compress videos to an exact target size",
+      "description": "CompressSir is a desktop video compressor. Pick a video, choose a target size in megabytes, and export a clean H.264/AAC copy with bundled FFmpeg.",
+      "syncDesktopName": true,
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "maintainer": "abbasnaf <abbasnaf@gmail.com>",
+      "vendor": "CompressSir",
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "appImage": {
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
+    }
+  }
+}
