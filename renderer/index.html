@@ -39,8 +39,8 @@
           <div class="pane-title">
             <span class="step" aria-hidden="true">01</span>
             <div class="pane-copy">
-              <h2>Source video</h2>
-              <p class="panel-sub">Pick the file you want to compress.</p>
+              <h2 id="source-pane-title">Source video</h2>
+              <p class="panel-sub" id="source-pane-sub">Pick the file you want to compress.</p>
             </div>
           </div>
           <div class="pane-actions">
@@ -63,8 +63,8 @@
                 <path class="play" d="M10.2 8.6v6.8l5.6-3.4-5.6-3.4Z"/>
               </svg>
             </div>
-            <p class="drop-title">Select a video file</p>
-            <p class="drop-hint">MP4 &middot; MKV &middot; MOV &middot; AVI &middot; WEBM</p>
+            <p class="drop-title" id="video-drop-title">Select a video file</p>
+            <p class="drop-hint" id="video-drop-hint">MP4 &middot; MKV &middot; MOV &middot; AVI &middot; WEBM</p>
           </div>
 
           <div class="drop hidden" id="image-drop-zone">
@@ -76,8 +76,8 @@
                 <path d="M21 15l-5-5L5 19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </div>
-            <p class="drop-title">Select an image</p>
-            <p class="drop-hint">PNG · JPG · WEBP · AVIF · GIF</p>
+            <p class="drop-title" id="image-drop-title">Select an image</p>
+            <p class="drop-hint" id="image-drop-hint">PNG · JPG · WEBP · AVIF · GIF</p>
           </div>
 
           <div class="file-info hidden" id="image-file-info">

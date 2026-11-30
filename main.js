@@ -3,6 +3,7 @@ const path = require("path");
 const fs = require("fs");
 const {
   probeVideo,
+  probeImage,
   compressVideo,
   compressImage,
   ffmpegAvailable,

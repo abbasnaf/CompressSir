@@ -38,11 +38,18 @@
   const showFolderBtn = $("show-folder-btn");
   const ffmpegBadge = $("ffmpeg-badge");
 
+  const sourcePaneTitle = $("source-pane-title");
+  const sourcePaneSub = $("source-pane-sub");
   const modeVideoBtn = $("mode-video-btn");
   const modeImageBtn = $("mode-image-btn");
+  const modeSwitch = $("mode-switch");
   const imagePickBtn = $("image-pick-btn");
   const imageDropZone = $("image-drop-zone");
   const imageDropEmpty = $("image-drop-empty");
+  const imageDropTitle = $("image-drop-title");
+  const imageDropHint = $("image-drop-hint");
+  const videoDropTitle = $("video-drop-title");
+  const videoDropHint = $("video-drop-hint");
   const imageFileInfo = $("image-file-info");
   const imageFileName = $("image-file-name");
   const imageFilePathEl = $("image-file-path");
@@ -665,6 +672,21 @@
   function setMode(next) {
     mode = next === "image" ? "image" : "video";
     const isImage = mode === "image";
+
+    modeVideoBtn.classList.toggle("is-active", !isImage);
+    modeImageBtn.classList.toggle("is-active", isImage);
+    modeSwitch.classList.toggle("hidden", false);
+
+    sourcePaneTitle.textContent = isImage ? "Source image" : "Source video";
+    sourcePaneSub.textContent = isImage ? "Pick the image you want to compress." : "Pick the file you want to compress.";
+
+    if (isImage) {
+      imageDropTitle.textContent = "Select an image";
+      imageDropHint.textContent = "PNG · JPG · WEBP · AVIF · GIF";
+    } else {
+      videoDropTitle.textContent = "Select a video file";
+      videoDropHint.textContent = "MP4 · MKV · MOV · AVI · WEBM";
+    }
 
     pickBtn.classList.toggle("hidden", isImage);
     imagePickBtn.classList.toggle("hidden", !isImage);
