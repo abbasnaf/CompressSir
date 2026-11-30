@@ -418,12 +418,12 @@
     imageDropZone.classList.add("has-file");
 
     const originalMB = imageFile.sizeBytes / (1024 * 1024);
-    const maxMB = Math.max(1, Math.floor(originalMB));
-    const minMB = 1;
-    let defaultMB = Math.round(originalMB * 0.7);
-    defaultMB = Math.min(defaultMB, Math.max(1, maxMB - 1));
-    defaultMB = Math.max(defaultMB, minMB);
-    if (maxMB <= 1) defaultMB = 1;
+    // min is 20% of original, but at least 0.5MB floor
+    const minMB = Math.max(0.5, originalMB * 0.2);
+    // max is original + 50% buffer, or at least original + 1MB
+    const maxMB = Math.max(originalMB * 1.5, originalMB + 1);
+    // Start at original size (100% = original file size)
+    const defaultMB = originalMB;
 
     slider.min = String(minMB);
     slider.max = String(maxMB);
