@@ -691,15 +691,25 @@
 
     modeVideoBtn.classList.toggle("is-active", !isImage);
     modeImageBtn.classList.toggle("is-active", isImage);
+    modeVideoBtn.setAttribute("aria-selected", String(!isImage));
+    modeImageBtn.setAttribute("aria-selected", String(isImage));
     modeSwitch.classList.toggle("hidden", false);
 
     sourcePaneTitle.textContent = isImage ? "Source image" : "Source video";
     sourcePaneSub.textContent = isImage ? "Pick the image you want to compress." : "Pick the file you want to compress.";
 
     if (isImage) {
+      targetSizeLabel.textContent = imageFile ? formatBytes(imageFile.sizeBytes) : "Select an image";
+      targetSizeSub.textContent = imageFile
+        ? "Drag the slider to choose a smaller target."
+        : "The slider will set your desired output size.";
       imageDropTitle.textContent = "Select an image";
       imageDropHint.textContent = "PNG · JPG · WEBP · AVIF · GIF";
     } else {
+      targetSizeLabel.textContent = currentFile ? formatBytes(currentFile.sizeBytes) : "Select a video";
+      targetSizeSub.textContent = currentFile
+        ? "Drag the slider to choose a smaller target."
+        : "The slider will set your desired output size.";
       videoDropTitle.textContent = "Select a video file";
       videoDropHint.textContent = "MP4 · MKV · MOV · AVI · WEBM";
     }
