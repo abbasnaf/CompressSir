@@ -146,6 +146,15 @@
     return Math.round(mb * 1024 * 1024);
   }
 
+  function targetStep() {
+    return mode === "image" ? 0.001 : 1;
+  }
+
+  function formatTargetMb(value) {
+    if (!Number.isFinite(value)) return "";
+    return mode === "image" ? value.toFixed(3).replace(/0+$/, "").replace(/\.$/, "") : String(Math.round(value));
+  }
+
   function updateTargetUI() {
     const source = mode === "image" ? imageFile : currentFile;
     if (!source) return;
@@ -289,11 +298,13 @@
 
     slider.min = String(minMB);
     slider.max = String(maxMB);
+    slider.step = "1";
     slider.value = String(defaultMB);
     slider.disabled = false;
 
     targetMbInput.min = String(minMB);
     targetMbInput.max = String(maxMB);
+    targetMbInput.step = "1";
     targetMbInput.value = String(defaultMB);
     targetMbInput.disabled = false;
 
@@ -418,21 +429,22 @@
     imageDropZone.classList.add("has-file");
 
     const originalMB = imageFile.sizeBytes / (1024 * 1024);
-    // min is 20% of original, but at least 0.5MB floor
-    const minMB = Math.max(0.5, originalMB * 0.2);
-    // max is original + 50% buffer, or at least original + 1MB
-    const maxMB = Math.max(originalMB * 1.5, originalMB + 1);
-    // Start at original size (100% = original file size)
+    // Image targets use 1 KB steps (0.001 MB) and always start at the exact
+    // source size, so even sub-megabyte photos have useful slider movement.
+    const maxMB = originalMB;
+    const minMB = Math.min(maxMB, Math.max(0.001, originalMB * 0.05));
     const defaultMB = originalMB;
 
     slider.min = String(minMB);
     slider.max = String(maxMB);
+    slider.step = "0.001";
     slider.value = String(defaultMB);
     slider.disabled = false;
 
     targetMbInput.min = String(minMB);
     targetMbInput.max = String(maxMB);
-    targetMbInput.value = String(defaultMB);
+    targetMbInput.step = "0.001";
+    targetMbInput.value = formatTargetMb(defaultMB);
     targetMbInput.disabled = false;
 
     outputPathInput.value = defaultImageOutputPath(info.path, imageFile.encoder);
@@ -511,25 +523,29 @@
   });
 
   targetMbInput.addEventListener("input", () => {
-    if (!currentFile) return;
+    const source = mode === "image" ? imageFile : currentFile;
+    if (!source) return;
     let mb = Number(targetMbInput.value);
     const min = Number(slider.min);
     const max = Number(slider.max);
     if (Number.isFinite(mb)) {
-      const clamped = Math.min(max, Math.max(min, Math.round(mb)));
+      const step = targetStep();
+      const clamped = Math.min(max, Math.max(min, Math.round(mb / step) * step));
       slider.value = String(clamped);
     }
     updateTargetUI();
   });
 
   targetMbInput.addEventListener("change", () => {
-    if (!currentFile) return;
+    const source = mode === "image" ? imageFile : currentFile;
+    if (!source) return;
     let mb = Number(targetMbInput.value);
     const min = Number(slider.min);
     const max = Number(slider.max);
     if (!Number.isFinite(mb)) mb = Number(slider.value);
-    mb = Math.min(max, Math.max(min, Math.round(mb)));
-    targetMbInput.value = String(mb);
+    const step = targetStep();
+    mb = Math.min(max, Math.max(min, Math.round(mb / step) * step));
+    targetMbInput.value = formatTargetMb(mb);
     slider.value = String(mb);
     updateTargetUI();
   });
