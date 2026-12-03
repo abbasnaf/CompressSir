@@ -1,5 +1,6 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require("electron");
 const path = require("path");
+const { pathToFileURL } = require("url");
 const fs = require("fs");
 const {
   probeVideo,
@@ -68,6 +69,13 @@ function isTrustedSender(event) {
   );
 }
 
+ipcMain.handle("to-file-url", (event, filePath) => {
+  if (!isTrustedSender(event)) return "";
+  if (!isNonEmptyString(filePath) || !path.isAbsolute(filePath)) return "";
+  const stat = safeStat(filePath);
+  return stat && stat.isFile() ? pathToFileURL(filePath).toString() : "";
+});
+
 function safeStat(filePath) {
   try {
     return fs.statSync(filePath);
@@ -77,10 +85,48 @@ function safeStat(filePath) {
 }
 
 const IMAGE_OUTPUT_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif"]);
+const IMAGE_ENCODER_EXTENSIONS = {
+  jpeg: ".jpg",
+  png: ".png",
+  webp: ".webp",
+  avif: ".avif",
+  gif: ".gif",
+};
+const IMAGE_ENCODER_FILTERS = {
+  jpeg: { name: "JPEG Image", extensions: ["jpg", "jpeg"] },
+  png: { name: "PNG Image", extensions: ["png"] },
+  webp: { name: "WebP Image", extensions: ["webp"] },
+  avif: { name: "AVIF Image", extensions: ["avif"] },
+  gif: { name: "GIF Image", extensions: ["gif"] },
+};
 
 function isMediaOutput(filePath) {
   const ext = path.extname(filePath).toLowerCase();
   return ext === ".mp4" || ext === ".mkv" || IMAGE_OUTPUT_EXTENSIONS.has(ext);
+}
+
+async function confirmReplaceIfNeeded(existingStat, filePath) {
+  if (!existingStat) return true;
+  const choice = await showMessageBox({
+    type: "warning",
+    title: "Replace existing file?",
+    message: "An output file already exists.",
+    detail: filePath,
+    buttons: ["Replace", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  return choice.response === 0;
+}
+
+function sendCompressionProgress(percent, message) {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+  try {
+    mainWindow.webContents.send("compression-progress", { percent, message });
+  } catch {
+    // The window can be destroyed between the checks above and the send.
+  }
 }
 
 function logError(error) {
@@ -181,7 +227,7 @@ function buildAppMenu() {
     {
       label: "File",
       submenu: [
-        { label: "Open Video…", accelerator: "CmdOrCtrl+O", click: sendOpenVideo },
+        { label: "Open File…", accelerator: "CmdOrCtrl+O", click: sendOpenVideo },
         { type: "separator" },
         IS_MAC ? { role: "close" } : { role: "quit" },
       ],
@@ -345,7 +391,7 @@ function videoFilters() {
 
 function imageFilters() {
   return [
-    { name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "avif", "gif"] },
+    { name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "avif", "gif", "bmp"] },
     { name: "All Files", extensions: ["*"] },
   ];
 }
@@ -461,21 +507,38 @@ ipcMain.handle("probe-video", async (event, filePath) => {
   }
 });
 
-ipcMain.handle("choose-output", async (event, defaultPath) => {
+ipcMain.handle("choose-output", async (event, options) => {
   if (!isTrustedSender(event)) return null;
-  let suggested = "compressed.mp4";
-  if (isNonEmptyString(defaultPath)) {
-    suggested = defaultPath;
-    if (!path.extname(suggested)) suggested += ".mp4";
+  const opts = typeof options === "string" ? { defaultPath: options, mode: "video" } : (options || {});
+  const isImage = opts.mode === "image";
+  const encoderId = typeof opts.encoder === "string" && IMAGE_ENCODER_EXTENSIONS[opts.encoder] ? opts.encoder : "jpeg";
+  const defaultExt = isImage ? IMAGE_ENCODER_EXTENSIONS[encoderId] : ".mp4";
+
+  let suggested = isImage ? `compressed${defaultExt}` : "compressed.mp4";
+  if (isNonEmptyString(opts.defaultPath)) {
+    suggested = opts.defaultPath;
+    if (!path.extname(suggested)) suggested += defaultExt;
   }
+
+  let filters;
+  if (isImage) {
+    const primary = IMAGE_ENCODER_FILTERS[encoderId];
+    const others = Object.entries(IMAGE_ENCODER_FILTERS)
+      .filter(([id]) => id !== encoderId)
+      .map(([, filter]) => filter);
+    filters = primary ? [primary, ...others] : Object.values(IMAGE_ENCODER_FILTERS);
+  } else {
+    filters = [
+      { name: "MP4 Video", extensions: ["mp4"] },
+      { name: "Matroska Video", extensions: ["mkv"] },
+    ];
+  }
+
   try {
     const res = await showSaveDialog({
-      title: "Save compressed video",
+      title: isImage ? "Save compressed image" : "Save compressed video",
       defaultPath: suggested,
-      filters: [
-        { name: "MP4 Video", extensions: ["mp4"] },
-        { name: "Matroska Video", extensions: ["mkv"] },
-      ],
+      filters,
     });
     if (res.canceled || !res.filePath) return null;
     return res.filePath;
@@ -531,20 +594,8 @@ ipcMain.handle("compress-video", async (event, payload) => {
   activeCompression = job;
 
   try {
-    if (existingOutput) {
-      const choice = await showMessageBox({
-        type: "warning",
-        title: "Replace existing file?",
-        message: "An output file already exists.",
-        detail: finalOutput,
-        buttons: ["Replace", "Cancel"],
-        defaultId: 1,
-        cancelId: 1,
-        noLink: true,
-      });
-      if (choice.response !== 0) {
-        return { ok: false, cancelled: true };
-      }
+    if (!(await confirmReplaceIfNeeded(existingOutput, finalOutput))) {
+      return { ok: false, cancelled: true };
     }
 
     const result = await compressVideo({
@@ -553,14 +604,7 @@ ipcMain.handle("compress-video", async (event, payload) => {
       targetSizeBytes,
       encoder: typeof encoder === "string" ? encoder : "libx264",
       shouldCancel: () => cancelled,
-      onProgress: (percent, message) => {
-        if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
-        try {
-          mainWindow.webContents.send("compression-progress", { percent, message });
-        } catch {
-          // The window can be destroyed between the checks above and the send.
-        }
-      },
+      onProgress: sendCompressionProgress,
     });
     return {
       ok: true,
@@ -656,14 +700,29 @@ ipcMain.handle("compress-image", async (event, payload) => {
     return { ok: false, error: "The source file no longer exists." };
   }
 
+  const encoderId = typeof encoder === "string" && encoder ? encoder : "jpeg";
+  if (!IMAGE_ENCODER_EXTENSIONS[encoderId]) {
+    return { ok: false, error: "That image output format is not supported." };
+  }
+
   let finalOutput = outputPath;
   let extension = path.extname(finalOutput).toLowerCase();
   if (!extension) {
-    finalOutput += ".png";
-    extension = ".png";
+    extension = IMAGE_ENCODER_EXTENSIONS[encoderId];
+    finalOutput += extension;
   }
   if (!IMAGE_OUTPUT_EXTENSIONS.has(extension)) {
     return { ok: false, error: "Output file must use a supported image extension." };
+  }
+  const expectedExtension = IMAGE_ENCODER_EXTENSIONS[encoderId];
+  const extensionMatchesEncoder = encoderId === "jpeg"
+    ? extension === ".jpg" || extension === ".jpeg"
+    : extension === expectedExtension;
+  if (!extensionMatchesEncoder) {
+    return {
+      ok: false,
+      error: `Output extension must match the selected ${encoderId.toUpperCase()} format.`,
+    };
   }
   if (samePath(inputPath, finalOutput)) {
     return { ok: false, error: "Output path must be different from input path." };
@@ -681,36 +740,17 @@ ipcMain.handle("compress-image", async (event, payload) => {
   activeCompression = job;
 
   try {
-    if (existingOutput) {
-      const choice = await showMessageBox({
-        type: "warning",
-        title: "Replace existing file?",
-        message: "An output file already exists.",
-        detail: finalOutput,
-        buttons: ["Replace", "Cancel"],
-        defaultId: 1,
-        cancelId: 1,
-        noLink: true,
-      });
-      if (choice.response !== 0) {
-        return { ok: false, cancelled: true };
-      }
+    if (!(await confirmReplaceIfNeeded(existingOutput, finalOutput))) {
+      return { ok: false, cancelled: true };
     }
 
     const result = await compressImage({
       inputPath,
       outputPath: finalOutput,
       targetSizeBytes,
-      encoder: typeof encoder === "string" && encoder ? encoder : "jpeg",
+      encoder: encoderId,
       shouldCancel: () => cancelled,
-      onProgress: (percent, message) => {
-        if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
-        try {
-          mainWindow.webContents.send("compression-progress", { percent, message });
-        } catch {
-          // The window can be destroyed between the checks above and the send.
-        }
-      },
+      onProgress: sendCompressionProgress,
     });
     return {
       ok: true,

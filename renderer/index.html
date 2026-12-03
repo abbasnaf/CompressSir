@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';"
+    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: file:; media-src 'self' file:; font-src 'self'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none';"
   />
   <title>CompressSir</title>
   <link rel="stylesheet" href="./styles.css" />
@@ -18,56 +18,62 @@
         <img src="./assets/logo.svg" alt="" class="brand-logo" width="34" height="34" aria-hidden="true" />
         <div class="brand-copy">
           <p class="wordmark">Compress<span>SIR</span></p>
-          <p class="brand-tag">Video size optimizer</p>
+          <p class="brand-tag">Media size optimizer</p>
         </div>
       </div>
-      <div class="mode-switch" id="mode-switch" role="tablist" aria-label="Compression mode">
-        <button class="mode-btn is-active" id="mode-video-btn" type="button" role="tab" aria-selected="true">Video</button>
-        <button class="mode-btn" id="mode-image-btn" type="button" role="tab" aria-selected="false">Image</button>
+      <div class="mode-switch" id="mode-switch" role="tablist" aria-label="Compression mode" data-mode="video">
+        <span class="mode-indicator" aria-hidden="true"></span>
+        <button class="mode-btn is-active" id="mode-video-btn" type="button" role="tab" aria-selected="true" aria-controls="source-panel">Video</button>
+        <button class="mode-btn" id="mode-image-btn" type="button" role="tab" aria-selected="false" aria-controls="source-panel">Image</button>
       </div>
       <div class="badge" id="ffmpeg-badge" aria-live="polite">Checking FFmpeg...</div>
     </header>
 
     <section class="intro reveal reveal-delay-1">
-      <h1>Make videos smaller.<br /><span class="accent">No guesswork.</span></h1>
-      <p class="sub">Pick a file, choose an exact target size, and export a clean compressed copy.</p>
+      <h1 id="hero-title"><span id="hero-lead">Make videos smaller.</span><br /><span class="accent">No guesswork.</span></h1>
+      <p class="sub" id="hero-sub">Pick a file, choose an exact target size, and export a clean compressed copy.</p>
     </section>
 
     <main class="workbench reveal reveal-delay-2">
-      <section class="pane source-panel">
+      <section class="pane source-panel" id="source-panel" role="tabpanel" aria-labelledby="source-pane-title">
         <header class="pane-head">
           <div class="pane-title">
             <span class="step" aria-hidden="true">01</span>
             <div class="pane-copy">
               <h2 id="source-pane-title">Source video</h2>
-              <p class="panel-sub" id="source-pane-sub">Pick the file you want to compress.</p>
+              <p class="panel-sub" id="source-pane-sub">Pick or drop the file you want to compress.</p>
             </div>
           </div>
           <div class="pane-actions">
-            <button class="btn btn-secondary btn-sm" id="pick-btn">
-              <svg class="btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 15V4m0 0 3.5 3.5M12 4 8.5 7.5M4 19.5h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"/></svg>
+            <button class="btn btn-secondary btn-sm" id="pick-btn" type="button">
+              <svg class="btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 15V4m0 0 3.5 3.5M12 4 8.5 7.5M4 19.5h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span>Choose video</span>
             </button>
-            <button class="btn btn-secondary btn-sm" id="image-pick-btn">
-              <svg class="btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2z" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"/><path d="M8 13l5-5 4 4-5 5z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+            <button class="btn btn-secondary btn-sm is-inactive" id="image-pick-btn" type="button" inert aria-hidden="true">
+              <svg class="btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><circle cx="8.5" cy="9.5" r="1.5" fill="currentColor"/><path d="M21 16l-5-5-6 6-2.5-2.5L3 19" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span>Choose image</span>
             </button>
           </div>
         </header>
 
-        <div class="drop" id="drop-zone" role="button" tabindex="0" aria-label="Choose a video file">
+        <div class="drop-stage">
+        <div class="drop" id="drop-zone" role="button" tabindex="0" aria-label="Choose or drop a video file">
           <div class="drop-empty" id="drop-empty">
             <div class="drop-icon" aria-hidden="true">
-              <svg width="30" height="30" viewBox="0 0 24 24" fill="none">
-                <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.4"/>
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none">
+                <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.5"/>
                 <path class="play" d="M10.2 8.6v6.8l5.6-3.4-5.6-3.4Z"/>
               </svg>
             </div>
-            <p class="drop-title" id="video-drop-title">Select a video file</p>
+            <p class="drop-title" id="video-drop-title">Drop or select a video</p>
             <p class="drop-hint" id="video-drop-hint">MP4 &middot; MKV &middot; MOV &middot; AVI &middot; WEBM</p>
           </div>
 
           <div class="file-info hidden" id="file-info">
+            <div class="file-preview video-preview" id="video-preview-frame">
+              <video id="video-preview" preload="metadata" muted playsinline aria-label="Selected video preview"></video>
+              <span class="preview-type">VIDEO</span>
+            </div>
             <div class="file-card-top">
               <div class="file-badge" aria-hidden="true">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 3v5h5" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
@@ -100,23 +106,27 @@
           </div>
         </div>
 
-        <div class="drop hidden" id="image-drop-zone" role="button" tabindex="0" aria-label="Choose an image file">
+        <div class="drop is-inactive" id="image-drop-zone" role="button" tabindex="0" aria-label="Choose or drop an image file" inert aria-hidden="true">
           <div class="drop-empty" id="image-drop-empty">
             <div class="drop-icon" aria-hidden="true">
-              <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2" stroke="currentColor" stroke-width="1.4"/>
-                <circle cx="9" cy="9" r="2" stroke="currentColor" stroke-width="1.4"/>
-                <path d="M21 15l-5-5L5 19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.5"/>
+                <circle class="play" cx="8.5" cy="9.5" r="1.6"/>
+                <path d="M21 16.5l-5.2-5.2-5.8 5.8-2.5-2.5L3 19" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </div>
-            <p class="drop-title" id="image-drop-title">Select an image</p>
-            <p class="drop-hint" id="image-drop-hint">PNG · JPG · WEBP · AVIF · GIF</p>
+            <p class="drop-title" id="image-drop-title">Drop or select an image</p>
+            <p class="drop-hint" id="image-drop-hint">PNG &middot; JPG &middot; WEBP &middot; AVIF &middot; GIF &middot; BMP</p>
           </div>
 
           <div class="file-info hidden" id="image-file-info">
+            <div class="file-preview image-preview" id="image-preview-frame">
+              <img id="image-preview" alt="" draggable="false" />
+              <span class="preview-type">IMAGE</span>
+            </div>
             <div class="file-card-top">
               <div class="file-badge" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="9" cy="9" r="2" stroke="currentColor" stroke-width="1.6"/><path d="M21 15l-5-5L5 19" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8.5" cy="9.5" r="1.5" fill="currentColor"/><path d="M21 16.5l-5-5-6 6-2.5-2.5L3 19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </div>
               <div class="file-meta">
                 <div class="file-row">
@@ -145,21 +155,28 @@
             </div>
           </div>
         </div>
+        </div>
 
-        <div class="notice hidden" id="probe-error" role="alert"></div>
-        <div class="notice hidden" id="image-probe-error" role="alert"></div>
+        <div class="notice hidden" id="probe-error" role="alert">
+          <span class="notice-text" id="probe-error-text"></span>
+          <button type="button" class="notice-close" id="probe-error-close" aria-label="Dismiss message">&times;</button>
+        </div>
+        <div class="notice hidden" id="image-probe-error" role="alert">
+          <span class="notice-text" id="image-probe-error-text"></span>
+          <button type="button" class="notice-close" id="image-probe-error-close" aria-label="Dismiss message">&times;</button>
+        </div>
       </section>
 
-      <section class="pane target-panel">
+      <section class="pane target-panel" aria-labelledby="target-pane-title">
         <header class="pane-head">
           <div class="pane-title">
             <span class="step" aria-hidden="true">02</span>
             <div class="pane-copy">
-              <h2>Target size</h2>
+              <h2 id="target-pane-title">Target size</h2>
               <p class="panel-sub">Set how small you want the export to be.</p>
             </div>
           </div>
-          <span class="target-pill" id="target-pill">&mdash;</span>
+          <span class="target-pill is-empty" id="target-pill" aria-live="polite">&mdash;</span>
         </header>
 
         <div class="panel-body">
@@ -178,58 +195,60 @@
               </div>
               <div class="readout-input-wrap">
                 <label for="target-mb-input" class="input-label">Target (MB)</label>
-                <input type="number" id="target-mb-input" class="num-input" min="1" step="1" disabled />
+                <input type="number" id="target-mb-input" class="num-input" min="1" step="1" placeholder="—" disabled />
               </div>
             </div>
           </div>
 
           <div class="settings-grid">
-            <div class="encoder-block" id="encoder-block">
-              <label class="input-label" for="encoder-select">Processing</label>
-              <div class="select-wrap">
-                <select id="encoder-select" class="text-input" disabled>
-                  <option value="libx264">CPU (H.264 / libx264)</option>
-                </select>
+            <div class="encoder-stage">
+              <div class="encoder-block" id="encoder-block">
+                <label class="input-label" for="encoder-select">Processing</label>
+                <div class="select-wrap">
+                  <select id="encoder-select" class="text-input" disabled>
+                    <option value="libx264">CPU (H.264 / libx264)</option>
+                  </select>
+                </div>
+                <p class="help-text" id="encoder-help">CPU gives the best size accuracy. GPU is faster.</p>
               </div>
-              <p class="help-text" id="encoder-help">CPU gives the best size accuracy. GPU is faster.</p>
-            </div>
 
-            <div class="encoder-block image-format-block hidden" id="image-format-block">
-              <label class="input-label" for="image-format-select">Output format</label>
-              <div class="select-wrap">
-                <select id="image-format-select" class="text-input" disabled>
-                  <option value="jpeg">JPEG (high quality)</option>
-                  <option value="png">PNG (lossless)</option>
-                  <option value="webp">WebP (lossy)</option>
-                  <option value="avif">AVIF (AV1)</option>
-                  <option value="gif">GIF (palette)</option>
-                </select>
+              <div class="encoder-block image-format-block is-inactive" id="image-format-block" inert aria-hidden="true">
+                <label class="input-label" for="image-format-select">Output format</label>
+                <div class="select-wrap">
+                  <select id="image-format-select" class="text-input" disabled>
+                    <option value="jpeg">JPEG (high quality)</option>
+                    <option value="webp">WebP (lossy)</option>
+                    <option value="avif">AVIF (AV1)</option>
+                    <option value="png">PNG (lossless)</option>
+                    <option value="gif">GIF (palette)</option>
+                  </select>
+                </div>
+                <p class="help-text" id="image-format-help">Smaller files with automatic quality tuning.</p>
               </div>
-              <p class="help-text" id="image-format-help">Smaller files with less quality. Lossless PNG keeps every pixel.</p>
             </div>
 
             <div class="output-block">
               <label class="input-label" for="output-path">Output file</label>
               <div class="output-row">
                 <input type="text" id="output-path" class="text-input" readonly placeholder="Choose where to save" />
-                <button class="btn btn-secondary btn-sm" id="output-btn" disabled>Browse</button>
+                <button class="btn btn-secondary btn-sm" id="output-btn" type="button" disabled>Browse</button>
               </div>
             </div>
           </div>
 
           <div class="actions">
-            <button class="btn btn-primary" id="compress-btn" disabled>
-              <span>Compress video</span>
+            <button class="btn btn-primary" id="compress-btn" type="button" disabled>
+              <span id="compress-btn-label">Compress video</span>
               <svg class="btn-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12h15m0 0-5-5m5 5-5 5" stroke="currentColor" stroke-width="2" stroke-linecap="square"/></svg>
             </button>
-            <button class="btn btn-ghost hidden" id="cancel-btn">Cancel</button>
+            <button class="btn btn-ghost hidden" id="cancel-btn" type="button">Cancel</button>
           </div>
         </div>
 
         <div class="status-slot" id="status-slot">
           <p class="status-idle" id="status-idle">CPU uses 2-pass x264 for accurate output sizes. GPU encoding is faster, but the final size may vary.</p>
 
-          <div class="progress-wrap hidden" id="progress-wrap" aria-live="polite">
+          <div class="progress-wrap hidden" id="progress-wrap" role="progressbar" aria-label="Compression progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-live="polite">
             <div class="progress-meta">
               <span id="progress-text">Preparing...</span>
               <span class="progress-right">
@@ -240,13 +259,13 @@
             <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
           </div>
 
-          <div class="result hidden" id="result">
+          <div class="result hidden" id="result" role="status" aria-live="polite">
             <div class="result-icon" aria-hidden="true"></div>
             <div class="result-content">
               <div class="result-head">
                 <div class="result-title" id="result-title"></div>
                 <div class="result-actions hidden" id="result-actions">
-                  <button class="btn btn-secondary btn-sm" id="show-folder-btn">Show in folder</button>
+                  <button class="btn btn-secondary btn-sm" id="show-folder-btn" type="button">Show in folder</button>
                 </div>
               </div>
               <div class="result-body" id="result-body"></div>

@@ -553,20 +553,47 @@ function isImageFile(filePath) {
 
 function imageEncoders() {
   return [
-    { id: "png", label: "PNG (lossless)", type: "lossless", description: "Lossless recompression for graphics and screenshots", encoder: "png", ext: "png" },
     { id: "jpeg", label: "JPEG (high quality)", type: "lossy", description: "Small photo export with high quality", encoder: "mjpeg", ext: "jpg" },
-    { id: "webp", label: "WebP (lossy)", type: "lossy", description: "WebP with modern compression", encoder: "libwebp", ext: "webp" },
-    { id: "avif", label: "AVIF (AV1)", type: "lossy", description: "AVIF encoded with the AV1 codec", encoder: "libaomav1", ext: "avif" },
-    { id: "gif", label: "GIF (palette)", type: "lossy", description: "GIF with a reduced palette", encoder: "gif", ext: "gif" },
+    { id: "webp", label: "WebP (lossy)", type: "lossy", description: "Modern web compression with smaller sizes", encoder: "libwebp", ext: "webp" },
+    { id: "avif", label: "AVIF (AV1)", type: "lossy", description: "Next-gen AV1 compression, smallest files", encoder: "libaom-av1", ext: "avif" },
+    { id: "png", label: "PNG (lossless)", type: "lossless", description: "Lossless recompression for graphics and screenshots", encoder: "png", ext: "png" },
+    { id: "gif", label: "GIF (palette)", type: "lossy", description: "GIF with an optimized color palette", encoder: "gif", ext: "gif" },
   ];
 }
 
-function getImageEncoderArgs(encoderId, quality, info) {
-  if (encoderId === "png") return ["-c:v", "png"];
-  const q = Number.isFinite(quality) && quality > 0 ? quality : 5;
-  const codec = encoderId === "jpeg" ? "mjpeg" : encoderId;
-  if (encoderId === "gif") return ["-c:v", "gif", "-qscale:v", String(q)];
-  return ["-c:v", codec, "-qscale:v", String(q)];
+function getImageEncoderArgs(encoderId, quality, _info) {
+  if (encoderId === "png") {
+    return ["-c:v", "png", "-compression_level", "9", "-f", "image2", "-update", "1"];
+  }
+  const q = Number.isFinite(quality) && quality > 0 ? Math.round(quality) : 5;
+  if (encoderId === "jpeg") {
+    const clamped = Math.max(2, Math.min(31, q));
+    return ["-c:v", "mjpeg", "-qscale:v", String(clamped), "-f", "image2", "-update", "1"];
+  }
+  if (encoderId === "webp") {
+    const clamped = Math.max(1, Math.min(100, q));
+    return ["-c:v", "libwebp", "-quality", String(clamped), "-f", "webp"];
+  }
+  if (encoderId === "avif") {
+    const crf = Math.max(10, Math.min(63, q));
+    return [
+      "-c:v", "libaom-av1",
+      "-still-picture", "1",
+      "-crf", String(crf),
+      "-b:v", "0",
+      "-cpu-used", "6",
+      "-pix_fmt", "yuv420p",
+      "-f", "avif",
+    ];
+  }
+  if (encoderId === "gif") {
+    const colors = Math.max(16, Math.min(256, q));
+    return [
+      "-vf", `split[s0][s1];[s0]palettegen=max_colors=${colors}[p];[s1][p]paletteuse`,
+      "-f", "gif",
+    ];
+  }
+  throw new CompressionError("That image output format is not supported.");
 }
 
 async function probeImage(filePath) {
@@ -796,59 +823,131 @@ async function compressImage({ inputPath, outputPath, targetSizeBytes, encoder, 
     throw new CompressionError("Target size must be smaller than the source file.");
   }
 
-  const encoderId = typeof encoder === "string" && IMAGE_ENCODERS.has(encoder) ? encoder : "jpeg";
+  const encoderId = typeof encoder === "string" && encoder ? encoder : "jpeg";
+  if (!IMAGE_ENCODERS.has(encoderId)) {
+    throw new CompressionError("That image output format is not supported.");
+  }
   const duration = info && Number.isFinite(info.durationSeconds) && info.durationSeconds > 0 ? info.durationSeconds : 1;
   const ffmpeg = findTool("ffmpeg");
   if (!ffmpeg) throw new CompressionError(ffmpegMissingMessage());
+
+  fs.mkdirSync(path.dirname(absOut), { recursive: true });
   const outputBase = path.basename(absOut, path.extname(absOut));
   const tempOut = path.join(
     path.dirname(absOut),
-    "." + outputBase + ".compresssir-" + process.pid + "-" + Date.now() + path.extname(absOut)
+    `.${outputBase}.compresssir-${process.pid}-${Date.now()}${path.extname(absOut)}`
   );
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "compresssir-"));
-
-  const baseArgs = (quality) => {
-    const args = ["-y", "-hide_banner", "-loglevel", "error"];
-    args.push("-i", absIn);
-    args.push("-map", "0:v:0");
-    if (encoderId !== "png" && encoderId !== "gif") args.push("-an");
-    args.push(...getImageEncoderArgs(encoderId, quality, info));
-    args.push("-f", "image2", "-update", "1");
-    return args;
+  const cancelled = () => !!(shouldCancel && shouldCancel());
+  const report = (pct, msg) => {
+    if (!onProgress) return;
+    try { onProgress(Math.max(0, Math.min(100, pct)), msg); } catch { /* UI went away */ }
   };
 
-  const maxAttempts = encoderId === "png" ? 1 : 6;
-  let finalSizeBytes = 0;
-  let quality = 5;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    if (shouldCancel && shouldCancel()) throw new CompressionError("Compression cancelled.");
-    const args = [...baseArgs(quality), "-progress", "pipe:1", "-nostats", tempOut];
+  const runAttempt = async (quality, attemptIndex, totalAttempts) => {
+    if (cancelled()) throw new CompressionError("Compression cancelled.");
+    const args = ["-y", "-hide_banner", "-loglevel", "error", "-i", absIn, "-map", "0:v:0"];
+    if (encoderId !== "png" && encoderId !== "gif") args.push("-an");
+    args.push(...getImageEncoderArgs(encoderId, quality, info));
+    args.push("-progress", "pipe:1", "-nostats", tempOut);
+
+    const span = 100 / totalAttempts;
+    const offset = (attemptIndex - 1) * span;
+    const phase = totalAttempts > 1 ? `Optimizing (${attemptIndex}/${totalAttempts})` : "Compressing image";
+    report(offset, `${phase}...`);
     await runFfmpegWithProgress(ffmpeg, args, {
-      phase: "Compressing image",
-      offset: 0,
-      scale: 1,
+      phase,
+      offset,
+      scale: span / 100,
       durationSeconds: duration,
-      onProgress,
-      shouldCancel,
+      onProgress: report,
+      shouldCancel: cancelled,
     });
-    if (shouldCancel && shouldCancel()) throw new CompressionError("Compression cancelled.");
-    const tempSize = fs.statSync(tempOut).size;
-    if (tempSize <= targetSizeBytes) {
-      finalSizeBytes = tempSize;
-      break;
+    if (cancelled()) throw new CompressionError("Compression cancelled.");
+    if (!isFile(tempOut)) {
+      throw new CompressionError("Compression finished but the output file was not created.");
     }
-    if (attempt < maxAttempts) {
-      quality = Math.min(50, quality * 2);
-      continue;
+    const size = fs.statSync(tempOut).size;
+    if (size <= 0) {
+      throw new CompressionError("Compression produced an empty output file.");
     }
-    throw new CompressionError("Could not fit the image into the target size with the " + encoderId + " encoder.");
+    return size;
+  };
+
+  try {
+    let bestBytes = null;
+
+    if (encoderId === "png") {
+      const size = await runAttempt(1, 1, 1);
+      if (size <= targetSizeBytes) {
+        bestBytes = fs.readFileSync(tempOut);
+      } else {
+        throw new CompressionError(
+          `Lossless PNG produced ${formatBytes(size)}, which is larger than the ${formatBytes(targetSizeBytes)} target.\n` +
+          "Choose a larger target size or switch output format to WebP, AVIF, or JPEG."
+        );
+      }
+    } else if (encoderId === "gif") {
+      const paletteSteps = [256, 128, 64, 32, 16];
+      for (let i = 0; i < paletteSteps.length; i += 1) {
+        const size = await runAttempt(paletteSteps[i], i + 1, paletteSteps.length);
+        if (size <= targetSizeBytes) {
+          bestBytes = fs.readFileSync(tempOut);
+          break;
+        }
+      }
+      if (!bestBytes) {
+        throw new CompressionError(
+          `Could not fit the image under ${formatBytes(targetSizeBytes)} with GIF.\n` +
+          "Choose a larger target size or switch output format to WebP or AVIF."
+        );
+      }
+    } else {
+      // Binary search for the highest visual quality whose encoded size <= targetSizeBytes.
+      // jpeg: q in [2..31] (lower = better quality, larger file)
+      // webp: quality in [1..100] (higher = better quality, larger file)
+      // avif: crf in [10..63] (lower = better quality, larger file)
+      const isHigherBetter = encoderId === "webp";
+      let low = encoderId === "jpeg" ? 2 : encoderId === "avif" ? 10 : 1;
+      let high = encoderId === "jpeg" ? 31 : encoderId === "avif" ? 63 : 100;
+      const maxAttempts = encoderId === "avif" ? 6 : 7;
+
+      for (let attempt = 1; attempt <= maxAttempts && low <= high; attempt += 1) {
+        const mid = Math.floor((low + high) / 2);
+        const size = await runAttempt(mid, attempt, maxAttempts);
+        if (size <= targetSizeBytes) {
+          bestBytes = fs.readFileSync(tempOut);
+          // Try for higher quality
+          if (isHigherBetter) low = mid + 1;
+          else high = mid - 1;
+        } else {
+          // Need stronger compression
+          if (isHigherBetter) high = mid - 1;
+          else low = mid + 1;
+        }
+      }
+
+      if (!bestBytes) {
+        throw new CompressionError(
+          `Could not fit the image under ${formatBytes(targetSizeBytes)} with ${encoderId.toUpperCase()}.\n` +
+          "Choose a larger target size."
+        );
+      }
+    }
+
+    try {
+      fs.writeFileSync(tempOut, bestBytes);
+      fs.rmSync(absOut, { force: true });
+      fs.renameSync(tempOut, absOut);
+    } catch (err) {
+      throw new CompressionError(`Could not save the output file: ${err.message}`);
+    }
+
+    const finalSize = fs.statSync(absOut).size;
+    report(100, "Done");
+    return { outputPath: absOut, finalSizeBytes: finalSize };
+  } finally {
+    try { fs.rmSync(tempOut, { force: true }); } catch { /* already renamed or absent */ }
   }
-
-  fs.rmSync(absOut, { force: true });
-  fs.renameSync(tempOut, absOut);
-
-  const finalSize = fs.statSync(absOut).size;
-  return { outputPath: absOut, finalSizeBytes: finalSize };
 }
 
 module.exports = {
