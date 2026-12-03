@@ -12,8 +12,8 @@ anything else.
 - MP4, MKV, MOV, AVI, WEBM, M4V, WMV, FLV, TS, MTS, MPEG, 3GP, and OGV input
 - Exact target size with a slider or MB input
 - Two-pass x264 encoding for accurate output sizes
-- Optional hardware encoding: NVIDIA NVENC, Intel Quick Sync, AMD AMF, and
-  Apple VideoToolbox (detected and initialized at runtime)
+- Recommended automatic hardware encoding: NVIDIA NVENC first, AMD AMF second,
+  Intel Quick Sync third, then CPU libx264 (detected and initialized at runtime)
 - Live progress, ETA, cancellation, and partial-file cleanup
 - Bundled FFmpeg/FFprobe with a system-PATH fallback
 - Responsive Redline interface with keyboard-accessible controls

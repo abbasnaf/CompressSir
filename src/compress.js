@@ -17,6 +17,7 @@ const toolCache = new Map();
 let encoderCache = null;
 
 const ALLOWED_ENCODERS = new Set([
+  "auto",
   "libx264",
   "h264_nvenc",
   "h264_qsv",
@@ -439,8 +440,8 @@ function runFfmpegWithProgress(cmd, args, { phase, offset, scale, durationSecond
 const GPU_CANDIDATES = {
   win32: [
     { id: "h264_nvenc", label: "GPU (NVIDIA NVENC)", type: "gpu", description: "Fast, NVIDIA GPU" },
-    { id: "h264_qsv", label: "GPU (Intel Quick Sync)", type: "gpu", description: "Fast, Intel GPU" },
     { id: "h264_amf", label: "GPU (AMD AMF)", type: "gpu", description: "Fast, AMD GPU" },
+    { id: "h264_qsv", label: "GPU (Intel Quick Sync)", type: "gpu", description: "Fast, Intel GPU" },
   ],
   darwin: [
     { id: "h264_videotoolbox", label: "GPU (Apple VideoToolbox)", type: "gpu", description: "Fast, Apple hardware" },
@@ -471,10 +472,17 @@ async function canInitializeEncoder(ffmpeg, encoderId) {
 
 async function detectEncodersImpl() {
   const ffmpeg = findTool("ffmpeg");
-  const base = [
+  const cpu = [
     { id: "libx264", label: "CPU (H.264 / libx264)", type: "cpu", description: "Best size accuracy, slower" },
   ];
-  if (!ffmpeg) return base;
+  const automaticCpu = {
+    id: "auto",
+    label: "Recommended (Automatic) — CPU",
+    type: "auto",
+    description: "Uses available hardware acceleration, then CPU",
+    recommendedId: "libx264",
+  };
+  if (!ffmpeg) return [automaticCpu, ...cpu];
 
   let output = "";
   try {
@@ -485,7 +493,7 @@ async function detectEncodersImpl() {
     );
     output = `${result.stdout || ""}\n${result.stderr || ""}`;
   } catch {
-    return base;
+    return [automaticCpu, ...cpu];
   }
 
   const available = new Set();
@@ -500,12 +508,30 @@ async function detectEncodersImpl() {
     if (await canInitializeEncoder(ffmpeg, candidate.id)) gpu.push(candidate);
   }
 
-  return [...base, ...gpu];
+  const recommended = gpu[0] ? gpu[0].id : "libx264";
+  return [
+    {
+      id: "auto",
+      label: `Recommended (Automatic) — ${recommended === "libx264" ? "CPU" : gpu.find((item) => item.id === recommended)?.label.replace(/^GPU \((.+)\)$/, "$1") || recommended}`,
+      type: "auto",
+      description: "Uses NVIDIA, AMD, Intel Quick Sync, then CPU in priority order",
+      recommendedId: recommended,
+    },
+    ...gpu,
+    ...cpu,
+  ];
 }
 
 function detectEncoders() {
   if (!encoderCache) {
     encoderCache = detectEncodersImpl().catch(() => [
+      {
+        id: "auto",
+        label: "Recommended (Automatic) — CPU",
+        type: "auto",
+        description: "Uses available hardware acceleration, then CPU",
+        recommendedId: "libx264",
+      },
       { id: "libx264", label: "CPU (H.264 / libx264)", type: "cpu", description: "Best size accuracy, slower" },
     ]);
   }
@@ -657,7 +683,15 @@ async function probeImage(filePath) {
   };
 }
 
-async function compressVideo({ inputPath, outputPath, targetSizeBytes, encoder, onProgress, shouldCancel }) {
+async function compressVideo({
+  inputPath,
+  outputPath,
+  targetSizeBytes,
+  encoder,
+  onProgress,
+  shouldCancel,
+  _autoFallbackChain = null,
+}) {
   if (typeof inputPath !== "string" || typeof outputPath !== "string" || !inputPath || !outputPath) {
     throw new CompressionError("Input and output paths are required.");
   }
@@ -665,9 +699,19 @@ async function compressVideo({ inputPath, outputPath, targetSizeBytes, encoder, 
   const ffmpeg = findTool("ffmpeg");
   if (!ffmpeg) throw new CompressionError(ffmpegMissingMessage());
 
-  const encoderId = typeof encoder === "string" && encoder ? encoder : "libx264";
+  const requestedAuto = !encoder || encoder === "auto";
+  let encoderId = typeof encoder === "string" && encoder ? encoder : "auto";
   if (!ALLOWED_ENCODERS.has(encoderId)) {
     throw new CompressionError("That encoding option is not supported.");
+  }
+  if (encoderId === "auto") {
+    const detected = await detectEncoders();
+    const detectedHardware = detected.filter((item) => item.type === "gpu").map((item) => item.id);
+    const detectedChain = [...detectedHardware, "libx264"];
+    const chain = Array.isArray(_autoFallbackChain) && _autoFallbackChain.length
+      ? _autoFallbackChain
+      : detectedChain;
+    encoderId = chain[0] || "libx264";
   }
   const info = await probeVideo(inputPath);
 
@@ -796,6 +840,35 @@ async function compressVideo({ inputPath, outputPath, targetSizeBytes, encoder, 
     const finalSize = fs.statSync(absOut).size;
     report(100, "Done");
     return { outputPath: absOut, finalSizeBytes: finalSize };
+  } catch (error) {
+    const canFallback = requestedAuto
+      && !cancelled()
+      && encoderId !== "libx264"
+      && (!Array.isArray(_autoFallbackChain) || _autoFallbackChain.length > 1);
+
+    if (canFallback) {
+      const remaining = Array.isArray(_autoFallbackChain) && _autoFallbackChain.length
+        ? _autoFallbackChain.slice(1)
+        : (await detectEncoders())
+            .filter((item) => item.type === "gpu")
+            .map((item) => item.id)
+            .concat("libx264")
+            .slice(1);
+      if (remaining.length) {
+        try { fs.rmSync(tempOut, { force: true }); } catch { /* best effort */ }
+        report(0, "Hardware encoder unavailable; trying the next option...");
+        return compressVideo({
+          inputPath,
+          outputPath,
+          targetSizeBytes,
+          encoder: "auto",
+          onProgress,
+          shouldCancel,
+          _autoFallbackChain: remaining,
+        });
+      }
+    }
+    throw error;
   } finally {
     try { fs.rmSync(tempOut, { force: true }); } catch { /* already renamed */ }
     try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch { /* best effort */ }

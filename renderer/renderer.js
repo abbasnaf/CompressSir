@@ -4,7 +4,7 @@
   const appRoot = document.querySelector(".app");
   const heroLead = $("hero-lead");
   const heroSub = $("hero-sub");
-  const ffmpegBadge = $("ffmpeg-badge");
+  const ffmpegBadge = $("ffmpeg-badge") || new Proxy({}, { set: () => true, get: () => "" });
 
   const modeSwitch = $("mode-switch");
   const modeVideoBtn = $("mode-video-btn");
@@ -96,7 +96,7 @@
       stepMb: 1,
       outputPath: "",
       customOutput: false,
-      encoder: "libx264",
+      encoder: "auto",
       probeError: "",
       result: null,
     },
@@ -526,7 +526,7 @@
       imageFormatSelect.value = state.encoder || "jpeg";
       updateImageFormatHelp();
     } else {
-      encoderSelect.value = state.encoder || "libx264";
+      encoderSelect.value = state.encoder || "auto";
       updateEncoderHelp();
     }
 
@@ -544,7 +544,7 @@
     if (mode === "image") {
       state.encoder = imageFormatSelect.value || "jpeg";
     } else {
-      state.encoder = encoderSelect.value || "libx264";
+      state.encoder = encoderSelect.value || "auto";
     }
   }
 
@@ -860,7 +860,7 @@
     const targetBytes = getTargetBytes();
     const outputPath = outputPathInput.value.trim();
     const jobMode = mode;
-    const encoderId = jobMode === "image" ? (imageFormatSelect.value || "jpeg") : (encoderSelect.value || "libx264");
+    const encoderId = jobMode === "image" ? (imageFormatSelect.value || "jpeg") : (encoderSelect.value || "auto");
     if (!targetBytes || !outputPath) return;
 
     clearResult(jobMode);
@@ -966,7 +966,12 @@
 
   function updateEncoderHelp() {
     if (!encoderHelp) return;
-    const isCpu = (encoderSelect.value || "libx264") === "libx264";
+    const isAuto = (encoderSelect.value || "auto") === "auto";
+    const isCpu = (encoderSelect.value || "auto") === "libx264";
+    if (isAuto) {
+      encoderHelp.textContent = "Recommended: uses NVIDIA, AMD, Intel Quick Sync, then CPU.";
+      return;
+    }
     encoderHelp.textContent = isCpu
       ? "CPU gives the best size accuracy. GPU is faster."
       : "Hardware encoding is faster, but the final size may vary.";
@@ -1075,7 +1080,7 @@
   }
 
   encoderSelect.addEventListener("change", () => {
-    stateByMode.video.encoder = encoderSelect.value || "libx264";
+    stateByMode.video.encoder = encoderSelect.value || "auto";
     updateEncoderHelp();
   });
 
@@ -1103,8 +1108,8 @@
       }
       if (!encoders.length) {
         const opt = document.createElement("option");
-        opt.value = "libx264";
-        opt.textContent = "CPU (H.264 / libx264)";
+        opt.value = "auto";
+        opt.textContent = "Recommended (Automatic) — CPU";
         encoderSelect.appendChild(opt);
       }
       if (encoders.some((enc) => enc.id === stateByMode.video.encoder)) {
@@ -1116,7 +1121,7 @@
       syncControlAvailability();
       updateEncoderHelp();
     } catch (_) {
-      encoderSelect.innerHTML = '<option value="libx264">CPU (H.264 / libx264)</option>';
+      encoderSelect.innerHTML = '<option value="auto">Recommended (Automatic) — CPU</option>';
       syncControlAvailability();
       updateEncoderHelp();
     }

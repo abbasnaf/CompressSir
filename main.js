@@ -798,7 +798,16 @@ ipcMain.handle("get-encoders", async (event) => {
     return {
       ok: false,
       error: err.message || String(err),
-      encoders: [{ id: "libx264", label: "CPU (H.264 / libx264)", type: "cpu", description: "Best size accuracy, slower" }],
+      encoders: [
+        {
+          id: "auto",
+          label: "Recommended (Automatic) — CPU",
+          type: "auto",
+          description: "Uses available hardware acceleration, then CPU",
+          recommendedId: "libx264",
+        },
+        { id: "libx264", label: "CPU (H.264 / libx264)", type: "cpu", description: "Best size accuracy, slower" },
+      ],
     };
   }
 });

@@ -26,7 +26,7 @@
         <button class="mode-btn is-active" id="mode-video-btn" type="button" role="tab" aria-selected="true" aria-controls="source-panel">Video</button>
         <button class="mode-btn" id="mode-image-btn" type="button" role="tab" aria-selected="false" aria-controls="source-panel">Image</button>
       </div>
-      <div class="badge" id="ffmpeg-badge" aria-live="polite">Checking FFmpeg...</div>
+
     </header>
 
     <section class="intro reveal reveal-delay-1">
@@ -206,7 +206,7 @@
                 <label class="input-label" for="encoder-select">Processing</label>
                 <div class="select-wrap">
                   <select id="encoder-select" class="text-input" disabled>
-                    <option value="libx264">CPU (H.264 / libx264)</option>
+                    <option value="auto">Recommended (Automatic)</option>
                   </select>
                 </div>
                 <p class="help-text" id="encoder-help">CPU gives the best size accuracy. GPU is faster.</p>
